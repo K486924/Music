@@ -194,7 +194,8 @@ $('#tap').onclick=()=>{const n=performance.now();tapTimes.push(n);tapTimes=tapTi
 function durationOf(l){return l.type==='beat'?l.bars*4*60/bpm:l.type==='piano'?Math.max(4,...l.notes.map(n=>n.t+n.dur))*60/bpm:(l.buf?.duration||0)}
 function openEditor(i){const l=layers[i];if(!l||l.type==='audio')return;activeEditor=i;$('#editor').style.display='block';$('#editorTitle').textContent=l.type==='beat'?'Beat sequencer':'Piano roll';$('#editorBody').innerHTML='';$('#editorOpts').innerHTML='';if(l.type==='beat')beatEditor(l);else pianoEditor(l)}
 function beatEditor(l){
- $('#editorOpts').innerHTML='<button id="barDown">−</button> '+l.bars+' bars <button id="barUp">+</button> <label>End <input id="endBars" type="range" min="1" max="16" value="'+l.bars+'"></label> <label>Swing <input id="beatSwing" type="range" min="0" max=".45" step=".01" value="'+l.swing+'"></label>';$('#endBars').oninput=e=>resizeBeat(l,+e.target.value);
+ $('#editorBody').innerHTML='';$('#swing').value=l.swing;
+ $('#editorOpts').innerHTML='<button id="barDown">−</button> '+l.bars+' bars <button id="barUp">+</button> <label>End <input id="endBars" type="range" min="1" max="16" value="'+l.bars+'"></label> <label>Swing <input id="beatSwing" type="range" min="0" max=".45" step=".01" value="'+l.swing+'"></label>';$('#endBars').onchange=e=>resizeBeat(l,+e.target.value);
  $('#barDown').onclick=()=>resizeBeat(l,Math.max(1,l.bars-1));$('#barUp').onclick=()=>resizeBeat(l,Math.min(16,l.bars+1));$('#beatSwing').oninput=e=>{l.swing=+e.target.value;save()};
  const grid=document.createElement('div');grid.id='beatGrid';grid.style.gridTemplateColumns='64px repeat('+l.bars*16+',minmax(28px,1fr))';
  l.rows.forEach(row=>{const label=document.createElement('div');label.style.cssText='font-size:10px;display:flex;align-items:center;gap:3px;color:#aab';label.textContent=row.src;
