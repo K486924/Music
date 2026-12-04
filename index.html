@@ -43,7 +43,7 @@ html,body{height:100%;margin:0;background:var(--bg);color:var(--t);font:12px sys
 #zoom{position:fixed;top:10px;left:50%;transform:translateX(-50%);background:#000e;padding:8px;border-radius:12px;display:none;z-index:20;text-align:center;border:1px solid var(--a)}
 #zoom canvas{display:block;background:#111;border-radius:6px}
 #zl{margin-top:4px;color:var(--a)}
-#tools{height:38px;flex:none;display:flex;align-items:center;gap:7px;padding:3px 8px;background:#191c21;overflow-x:auto}#tools button,#tools input{background:var(--p2);color:var(--t);border:1px solid #000;border-radius:8px;padding:6px;font:inherit}#editor.show{display:block!important}#editor button,#editor select{background:var(--p2);color:var(--t);border:1px solid #000;border-radius:7px;padding:6px}#beatGrid{display:grid;grid-template-columns:64px repeat(16,minmax(27px,1fr));gap:3px;min-width:560px}.step{height:34px;background:#303640;border:1px solid #080a0d;border-radius:5px;color:#fff}.step.on{background:var(--a);color:#111}.step.accent{background:#ffe0a8}#pianoCanvas{width:100%;height:180px;touch-action:none;background:#111}#toast{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:#000e;padding:8px 14px;border-radius:20px;display:none;z-index:30}
+#tools{height:38px;flex:none;display:flex;align-items:center;gap:7px;padding:3px 8px;background:#191c21;overflow-x:auto}#tools button,#tools input{background:var(--p2);color:var(--t);border:1px solid #000;border-radius:8px;padding:6px;font:inherit}#editor.show{display:block!important}#editor button,#editor select{background:var(--p2);color:var(--t);border:1px solid #000;border-radius:7px;padding:6px}#beatGrid{display:grid;grid-template-columns:64px repeat(16,minmax(27px,1fr));gap:3px;min-width:560px}.step{height:34px;background:#303640;border:1px solid #080a0d;border-radius:5px;color:#fff}.step.on{background:var(--a);color:#111}.step.accent{background:#ffe0a8}#pianoCanvas{display:block;width:100%;height:300px;touch-action:pan-y;background:#111;min-width:560px}#toast{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:#000e;padding:8px 14px;border-radius:20px;display:none;z-index:30}
 #start,#rot{position:fixed;inset:0;z-index:50;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center}
 #start button{padding:14px 28px;font-size:16px;border:0;border-radius:28px;background:var(--a);color:#000;font-weight:600}
 #rot{display:none;z-index:60;font-size:16px}
@@ -71,7 +71,7 @@ const $=s=>document.querySelector(s);
 let ctx,lib=[],layers=[],sel=-1,started=false,playing=false,t0=0,srcs=[],uid=0,bpm=120,snapOn=false;
 const PPS=60,ph=$('#ph');
 const ac=()=>ctx||(ctx=new(window.AudioContext||window.webkitAudioContext)());
-const hue=s=>{let h=0;for(const c of s)h=(h*31+c.charCodeAt(0))%360;return h};
+const hue=s=>{let h=0;for(const c of String(s||'Track'))h=(h*31+c.charCodeAt(0))%360;return h};
 const fmt=t=>{const m=Math.floor(t/60),x=t-m*60;return m+':'+x.toFixed(3).padStart(6,'0')};
 const safe=s=>s.replace(/\.[^.]+$/,'').replace(/[^\w\- ]+/g,'_')||'layer';
 let tt;function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(tt);tt=setTimeout(()=>t.style.display='none',1800)}
@@ -221,11 +221,32 @@ function beatEditor(l){
 function resizeBeat(l,bars){l.bars=bars;l.rows.forEach(r=>{const a=new Uint8Array(bars*16);a.set(Array.from(r.steps).slice(0,a.length));r.steps=a});beatEditor(l);render();save()}
 function pianoEditor(l){
  const select=document.createElement('select');select.innerHTML='<option value="synth">Built-in synth</option>'+lib.map(x=>'<option value="'+x.id+'">'+x.name.replace(/[<&"]/g,'')+'</option>').join('');select.value=l.instrument;select.onchange=()=>{l.instrument=select.value;save()};$('#editorOpts').append(select);
- const cv=document.createElement('canvas');cv.id='pianoCanvas';cv.width=900;cv.height=180;$('#editorBody').append(cv);
- const g=cv.getContext('2d'),low=48,high=72,rowH=15,beatW=53;
- function paint(){g.clearRect(0,0,900,180);for(let m=high;m>=low;m--){let y=(high-m)*rowH;g.fillStyle=[1,3,6,8,10].includes(m%12)?'#333b46':'#d5d9df';g.fillRect(0,y,900,rowH-1);g.fillStyle=[1,3,6,8,10].includes(m%12)?'#fff':'#222';g.fillText(''+m,3,y+11)}for(let b=0;b<=16;b++){g.strokeStyle=b%4===0?'#ff8a1f':'#59616b';g.beginPath();g.moveTo(35+b*beatW,0);g.lineTo(35+b*beatW,180);g.stroke()}l.notes.forEach(n=>{g.fillStyle='#ff8a1f';g.fillRect(35+n.t*beatW,(high-n.midi)*rowH,Math.max(8,n.dur*beatW),rowH-2)})}paint();
- let drag=null;cv.onpointerdown=e=>{const r=cv.getBoundingClientRect(),x=(e.clientX-r.left)*900/r.width,y=(e.clientY-r.top)*180/r.height,beat=Math.max(0,Math.floor((x-35)/beatW)),midi=Math.max(low,Math.min(high,high-Math.floor(y/rowH)));let n=l.notes.find(q=>beat>=q.t&&beat<=q.t+q.dur);if(n&&x>35+(n.t+n.dur)*beatW-12)drag={n,resize:true};else if(n)drag={n,resize:false};else{n={midi,t:beat,dur:1,vel:.8};l.notes.push(n);drag={n,resize:true}}cv.setPointerCapture(e.pointerId);paint()};
- cv.onpointermove=e=>{if(!drag)return;const r=cv.getBoundingClientRect(),x=(e.clientX-r.left)*900/r.width,beat=Math.max(0,Math.round((x-35)/beatW));if(drag.resize)drag.n.dur=Math.max(.25,beat-drag.n.t+1);else drag.n.t=beat;paint()};cv.onpointerup=cv.onpointercancel=()=>{drag=null;save();render()}
+ const cv=document.createElement('canvas');cv.id='pianoCanvas';cv.width=900;cv.height=300;$('#editorBody').append(cv);
+ const g=cv.getContext('2d'),low=48,high=72,rowH=12,beatW=53;
+ function paint(){
+  g.clearRect(0,0,cv.width,cv.height);
+  for(let m=high;m>=low;m--){const y=(high-m)*rowH,isBlack=[1,3,6,8,10].includes(m%12);g.fillStyle=isBlack?'#333b46':'#d5d9df';g.fillRect(0,y,900,rowH-1);g.fillStyle=isBlack?'#fff':'#222';g.font='10px system-ui';g.fillText(''+m,3,y+9)}
+  for(let b=0;b<=16;b++){g.strokeStyle=b%4===0?'#ff8a1f':'#59616b';g.beginPath();g.moveTo(35+b*beatW,0);g.lineTo(35+b*beatW,300);g.stroke()}
+  l.notes.forEach(n=>{g.fillStyle='#ff8a1f';g.fillRect(35+n.t*beatW,(high-n.midi)*rowH,Math.max(8,n.dur*beatW),rowH-2)})
+ }
+ paint();
+ let drag=null;
+ const point=e=>{const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*cv.width/r.width,y:(e.clientY-r.top)*cv.height/r.height}};
+ cv.onpointerdown=e=>{
+  e.preventDefault();const p=point(e),beat=Math.max(0,Math.min(15,Math.floor((p.x-35)/beatW))),midi=Math.max(low,Math.min(high,high-Math.floor(p.y/rowH)));
+  let n=l.notes.find(q=>beat>=q.t&&beat<q.t+q.dur);
+  if(n&&p.x>35+(n.t+n.dur)*beatW-12)drag={n,resize:true};
+  else if(n)drag={n,resize:false,offset:beat-n.t};
+  else{n={midi,t:beat,dur:1,vel:.8};l.notes.push(n);drag={n,resize:true}}
+  cv.setPointerCapture(e.pointerId);paint()
+ };
+ cv.onpointermove=e=>{
+  if(!drag)return;const p=point(e),beat=Math.max(0,Math.min(63,Math.round((p.x-35)/beatW)));
+  if(drag.resize)drag.n.dur=Math.max(.25,beat-drag.n.t+1);
+  else drag.n.t=Math.max(0,beat-(drag.offset||0));
+  paint()
+ };
+ cv.onpointerup=cv.onpointercancel=()=>{if(!drag)return;drag=null;save();render();openEditor(layers.indexOf(l))}
 }
 function noise(c){if(noiseBuffer)return noiseBuffer;noiseBuffer=c.createBuffer(1,c.sampleRate,c.sampleRate);const d=noiseBuffer.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;return noiseBuffer}
 function midiFreq(m){return 440*Math.pow(2,(m-69)/12)}
