@@ -119,7 +119,7 @@ function setSel(i){sel=i;document.querySelectorAll('.row').forEach((r,j)=>r.clas
 
 let rT=-1;
 function ruler(){
- const T=Math.ceil(Math.max(0,...layers.map(l=>l.o+l.buf.duration)))+6;if(T==rT)return;rT=T;let h='';
+ const T=Math.ceil(Math.max(0,...layers.map(l=>l.o+(l.type==='audio'?l.buf.duration:l.type==='beat'?l.bars*4*60/bpm:Math.max(4,...l.notes.map(n=>n.t+n.dur))*60/bpm))))+6;if(T==rT)return;rT=T;let h='';
  for(let t=0;t<=T;t++){const x=76+t*PPS;h+=`<i style="left:${x}px${t%2?'':';height:12px'}"></i>`;
   if(t%2==0)h+=`<b style="left:${x}px">${Math.floor(t/60)}:${String(t%60).padStart(2,'0')}</b>`}
  $('#ruler').innerHTML=h;$('#inner').style.width=76+(T+4)*PPS+'px'}
@@ -128,6 +128,13 @@ function render(){
  $('#empty').style.display=layers.length?'none':'flex';rT=-1;ruler();
  layers.forEach((l,i)=>{
   const hu=hue(l.name),r=document.createElement('div');r.className='row'+(i==sel?' sel':'');
+  if(l.type==='beat'||l.type==='piano'){
+   r.innerHTML='<div class="hd"><button class="lb">'+(l.type==='beat'?'♫':'♬')+'</button><span class="nm"></span><b class="x">×</b></div><div class="clip"></div>';
+   r.querySelector('.nm').textContent=l.name+' · '+(l.type==='beat'?l.bars+' bars':l.notes.length+' notes');
+   const cp=r.querySelector('.clip');cp.style.width=Math.max(120,(l.type==='beat'?l.bars*4*60/bpm:16*60/bpm)*PPS)+'px';cp.style.marginLeft=l.o*PPS+'px';cp.style.padding='8px';cp.style.color='#ddd';cp.style.background=l.type==='beat'?'repeating-linear-gradient(90deg,#34404d 0 14px,#202832 14px 15px)':'repeating-linear-gradient(90deg,#27313b 0 14px,#1a2028 14px 15px)';cp.textContent=l.type==='beat'?'▥  '+l.rows.map(x=>x.src).join(' · '):'♬  '+l.notes.length+' MIDI notes';cp.onclick=()=>{setSel(i);openEditor(i)};
+   r.querySelector('.hd').onclick=()=>{setSel(i);openEditor(i)};r.querySelector('.x').onclick=e=>{e.stopPropagation();layers.splice(i,1);sel=Math.min(sel,layers.length-1);if(started)stop();render()};
+   $('#inner').insertBefore(r,ph);return;
+  }
   r.innerHTML='<div class="hd"><button class="lb">♪</button><span class="nm"></span><b class="x">×</b></div><div class="clip"><canvas></canvas><div class="dim"></div><div class="dim r"></div><div class="mv"></div><div class="h"></div><div class="h e"></div></div>';
   r.querySelector('.nm').textContent=l.name;
   const clip=r.querySelector('.clip');clip.style.width=l.buf.duration*PPS+'px';clip.style.marginLeft=l.o*PPS+'px';
@@ -145,7 +152,7 @@ function mvh(el,l){
   t=setTimeout(()=>{fine=true;navigator.vibrate&&navigator.vibrate(15);toast('Fine move: 1 px = 1 ms')},350)};
  el.onpointermove=e=>{if(sx===null)return;const dx=e.clientX-lx;lx=e.clientX;
   if(fine)l.o=Math.max(0,l.o+dx*.001);
-  else{if(t&&Math.abs(e.clientX-sx)>8){clearTimeout(t);t=0}if(!t)l.o=Math.max(0,base+(e.clientX-sx)/PPS)}
+  else{if(t&&Math.abs(e.clientX-sx)>8){clearTimeout(t);t=0}if(!t){let v=Math.max(0,base+(e.clientX-sx)/PPS);l.o=snapOn?Math.round(v/(60/bpm/4))*(60/bpm/4):v}}
   l.clip.style.marginLeft=l.o*PPS+'px';upd(l);ruler()};
  el.onpointerup=el.onpointercancel=()=>{clearTimeout(t);t=0;sx=null;fine=false;save()}}
 
@@ -182,10 +189,7 @@ async function toggle(){
  else if(started){await c.resume();playing=true}
  else{
   if(c.state!=='running')await c.resume();
-  const g=1/Math.max(1,Math.sqrt(layers.length));t0=c.currentTime+.05;
-  layers.forEach(l=>{const s=c.createBufferSource(),gn=c.createGain(),an=c.createAnalyser();
-   an.fftSize=256;l.an=an;gn.gain.value=g;s.buffer=l.buf;s.connect(an);an.connect(gn);gn.connect(c.destination);
-   s.start(t0+l.o+l.s,l.s,l.e-l.s);srcs.push(s)});
+  t0=c.currentTime+.08;srcs=schedule(c,c.destination,layers,t0,0);
   started=playing=true}
  $('#pp').textContent=playing?'⏸':'▶'}
 function stop(){
@@ -198,7 +202,7 @@ const pb=new Uint8Array(256);
  requestAnimationFrame(loop);
  if(!(started&&playing))return;
  const t=ctx.currentTime-t0;ph.style.display='block';ph.style.left=76+Math.max(0,t)*PPS+'px';
- if(t>Math.max(...layers.map(l=>l.o+l.e))+.1){stop();return}
+ if(t>Math.max(...layers.map(l=>l.o+(l.type==='audio'?l.e:l.type==='beat'?l.bars*4*60/bpm:Math.max(4,...l.notes.map(n=>n.t+n.dur))*60/bpm)))+.1){stop();return}
  layers.forEach(l=>{if(!l.an||!l.lb)return;
   l.an.getByteTimeDomainData(pb);let m=0;for(const v of pb)m+=(v-128)**2;
   const k=Math.min(1,Math.sqrt(m/256)/128*3);
@@ -216,8 +220,8 @@ function wav(b){
 async function exp(ls,name,solo){
  if(!ls.length){toast('Nothing to export');return}
  toast('Rendering…');
- const sr=44100,b0=solo?ls[0].o:0,g=1/Math.max(1,Math.sqrt(ls.length)),len=Math.ceil((Math.max(...ls.map(l=>l.o+l.e))-b0)*sr),oc=new OfflineAudioContext(2,len,sr);
- ls.forEach(l=>{const s=oc.createBufferSource(),gn=oc.createGain();gn.gain.value=g;s.buffer=l.buf;s.connect(gn);gn.connect(oc.destination);s.start(l.o+l.s-b0,l.s,l.e-l.s)});
+ const sr=44100,b0=solo?ls[0].o:0,end=Math.max(...ls.map(l=>l.o+(l.type==='audio'?l.e:l.type==='beat'?l.bars*4*60/bpm:Math.max(4,...l.notes.map(n=>n.t+n.dur))*60/bpm))),len=Math.max(1,Math.ceil((end-b0)*sr)),oc=new OfflineAudioContext(2,len,sr);
+ schedule(oc,oc.destination,ls,0,b0);
  const blob=wav(await oc.startRendering()),a=document.createElement('a');
  a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();
  setTimeout(()=>URL.revokeObjectURL(a.href),4000);toast('Saved '+name)}
@@ -229,7 +233,7 @@ D.onpointerdown=()=>{dfired=false;dt=setTimeout(()=>{dfired=true;navigator.vibra
  if(sel<0)toast('Select a layer first');else exp([layers[sel]],safe(layers[sel].name)+'.wav',true)},600)};
 D.onpointerup=()=>{clearTimeout(dt);if(dfired)return;
  if(sel<0||!layers[sel]){toast('Tap a layer to select it first');return}
- const o=layers[sel];layers.splice(sel+1,0,{k:o.k,name:o.name,buf:o.buf,s:o.s,e:o.e,o:o.o});sel++;if(started)stop();render()};
+ const o=layers[sel];layers.splice(sel+1,0,o.type==='audio'?{...o}:{...o,rows:o.rows?.map(r=>({...r,steps:new Uint8Array(r.steps)})),notes:o.notes?.map(n=>({...n}))});sel++;if(started)stop();render()};
 D.onpointerleave=D.onpointercancel=()=>clearTimeout(dt);
 (async()=>{
  const rows=(await store('readonly',x=>x.getAll()))||[];
