@@ -43,7 +43,7 @@ html,body{height:100%;margin:0;background:var(--bg);color:var(--t);font:12px sys
 #zoom{position:fixed;top:10px;left:50%;transform:translateX(-50%);background:#000e;padding:8px;border-radius:12px;display:none;z-index:20;text-align:center;border:1px solid var(--a)}
 #zoom canvas{display:block;background:#111;border-radius:6px}
 #zl{margin-top:4px;color:var(--a)}
-#toast{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:#000e;padding:8px 14px;border-radius:20px;display:none;z-index:30}
+#tools{height:38px;flex:none;display:flex;align-items:center;gap:7px;padding:3px 8px;background:#191c21;overflow-x:auto}#tools button,#tools input{background:var(--p2);color:var(--t);border:1px solid #000;border-radius:8px;padding:6px;font:inherit}#editor.show{display:block!important}#editor button,#editor select{background:var(--p2);color:var(--t);border:1px solid #000;border-radius:7px;padding:6px}#beatGrid{display:grid;grid-template-columns:64px repeat(16,minmax(27px,1fr));gap:3px;min-width:560px}.step{height:34px;background:#303640;border:1px solid #080a0d;border-radius:5px;color:#fff}.step.on{background:var(--a);color:#111}.step.accent{background:#ffe0a8}#pianoCanvas{width:100%;height:180px;touch-action:none;background:#111}#toast{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:#000e;padding:8px 14px;border-radius:20px;display:none;z-index:30}
 #start,#rot{position:fixed;inset:0;z-index:50;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center}
 #start button{padding:14px 28px;font-size:16px;border:0;border-radius:28px;background:var(--a);color:#000;font-weight:600}
 #rot{display:none;z-index:60;font-size:16px}
@@ -57,7 +57,7 @@ html,body{height:100%;margin:0;background:var(--bg);color:var(--t);font:12px sys
  </div>
  <div id="main">
   <div id="lib"><span class="hint" id="lh">Library is empty. Tap + to add mp3 files.</span></div>
-  <div id="lanes"><div id="inner"><div id="ruler"></div><div id="empty">Tap a sound in the library to drop it in as a layer.</div><div id="ph"></div></div></div>
+  <div id="tools"><button id="beatAdd">Beat +</button><button id="pianoAdd">Piano +</button><label>BPM <input id="bpm" type="number" min="40" max="240" value="120" style="width:55px"></label><button id="snap">Snap: OFF</button><button id="tap">Tap tempo</button><label>Swing <input id="swing" type="range" min="0" max=".45" step=".01" value="0"></label></div><div id="lanes"><div id="inner"><div id="ruler"></div><div id="empty">Tap a sound in the library to drop it in as a layer.</div><div id="ph"></div></div></div><div id="editor" style="display:none;flex:none;max-height:42vh;overflow:auto;background:#1b1f25;padding:8px;touch-action:none"><div id="editorHead"><b id="editorTitle">Editor</b> <button id="editorClose">Close</button><span id="editorOpts"></span></div><div id="editorBody"></div></div>
  </div>
  <div class="rail"><button class="btn" id="add" title="Add mp3">＋</button></div>
 </div>
@@ -68,7 +68,7 @@ html,body{height:100%;margin:0;background:var(--bg);color:var(--t);font:12px sys
 <div id="start"><div style="font-size:26px;font-weight:700">music</div><div style="color:var(--m)">Layers · trim · export</div><button id="go">Tap to start (fullscreen)</button></div>
 <script>
 const $=s=>document.querySelector(s);
-let ctx,lib=[],layers=[],sel=-1,started=false,playing=false,t0=0,srcs=[],uid=0;
+let ctx,lib=[],layers=[],sel=-1,started=false,playing=false,t0=0,srcs=[],uid=0,bpm=120,snapOn=false;
 const PPS=60,ph=$('#ph');
 const ac=()=>ctx||(ctx=new(window.AudioContext||window.webkitAudioContext)());
 const hue=s=>{let h=0;for(const c of s)h=(h*31+c.charCodeAt(0))%360;return h};
@@ -84,7 +84,7 @@ $('#go').onclick=async()=>{
 
 const DB=new Promise(res=>{try{const r=indexedDB.open('musiclib',1);r.onupgradeneeded=()=>r.result.createObjectStore('snd',{keyPath:'id',autoIncrement:true});r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}});
 const store=async(m,f)=>{const d=await DB;if(!d)return;return new Promise(r=>{const q=f(d.transaction('snd',m).objectStore('snd'));q.onsuccess=()=>r(q.result);q.onerror=()=>r()})};
-function save(){try{localStorage.setItem('music_layers',JSON.stringify(layers.map(l=>({k:l.k,s:l.s,e:l.e,o:l.o}))))}catch(e){}}
+function save(){try{localStorage.setItem('music_layers',JSON.stringify(layers.map(l=>l.type==='beat'?{type:'beat',o:l.o,bars:l.bars,swing:l.swing,rows:l.rows.map(r=>({...r,steps:Array.from(r.steps)}))}:l.type==='piano'?{type:'piano',o:l.o,instrument:l.instrument,notes:l.notes}:{type:'audio',k:l.k,s:l.s,e:l.e,o:l.o})));localStorage.setItem('music_bpm',bpm)}catch(e){}}
 $('#add').onclick=()=>$('#f').click();
 $('#f').onchange=async e=>{
  for(const f of e.target.files){
@@ -99,7 +99,7 @@ function drawLib(){
  if(!lib.length){L.innerHTML='<span class="hint">Library is empty. Tap ＋ to add mp3 files. They stay saved for next time.</span>';return}
  lib.forEach(it=>{const c=document.createElement('div');c.className='chip';c.append('♪ '+it.name);
   const x=document.createElement('b');x.textContent='×';c.append(x);
-  c.onclick=()=>{layers.push({k:it.id,name:it.name,buf:it.buf,s:0,e:it.buf.duration,o:0});sel=layers.length-1;render()};
+  c.onclick=()=>{layers.push({type:'audio',k:it.id,name:it.name,buf:it.buf,s:0,e:it.buf.duration,o:0});sel=layers.length-1;render()};
   x.onclick=async ev=>{ev.stopPropagation();if(!confirm('Remove '+it.name+' from the library?'))return;
    await store('readwrite',s=>s.delete(it.id));lib=lib.filter(z=>z!==it);layers=layers.filter(l=>l.k!==it.id);
    sel=Math.min(sel,layers.length-1);if(started)stop();drawLib();render()};
@@ -287,7 +287,6 @@ D.onpointerleave=D.onpointercancel=()=>clearTimeout(dt);
  const rows=(await store('readonly',x=>x.getAll()))||[];
  for(const r of rows){try{lib.push({id:r.id,name:r.name,size:r.size,buf:await ac().decodeAudioData(r.data.slice(0))})}catch(e){}}
  drawLib();
- try{JSON.parse(localStorage.getItem('music_layers')||'[]').forEach(q=>{const it=lib.find(x=>x.id===q.k);
-  if(it)layers.push({k:it.id,name:it.name,buf:it.buf,s:q.s,e:Math.min(q.e,it.buf.duration),o:q.o||0})})}catch(e){}
+ try{bpm=+(localStorage.getItem('music_bpm')||120);$('#bpm').value=bpm;JSON.parse(localStorage.getItem('music_layers')||'[]').forEach(q=>{if(q.type==='beat')layers.push({...q,rows:q.rows.map(r=>({...r,steps:new Uint8Array(Array.isArray(r.steps)?r.steps:Object.values(r.steps||{}))}))});else if(q.type==='piano')layers.push(q);else{const it=lib.find(x=>x.id===q.k);if(it)layers.push({type:'audio',k:it.id,name:it.name,buf:it.buf,s:q.s,e:Math.min(q.e,it.buf.duration),o:q.o||0})}})}catch(e){}
  sel=layers.length-1;render()})();
 </script></body></html>
