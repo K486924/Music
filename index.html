@@ -56,8 +56,8 @@ html,body{height:100%;margin:0;background:var(--bg);color:var(--t);font:12px sys
   <button class="btn" id="dup" title="Tap: duplicate · hold: export layer">⧉</button>
  </div>
  <div id="main">
-  <div id="lib"><span class="hint" id="lh">Library is empty. Tap + to add mp3 files.</span></div>
-  <div id="tools"><button id="beatAdd">Beat +</button><button id="pianoAdd">Piano +</button><label>BPM <input id="bpm" type="number" min="40" max="240" value="120" style="width:55px"></label><button id="snap">Snap: OFF</button><button id="tap">Tap tempo</button><label>Swing <input id="swing" type="range" min="0" max=".45" step=".01" value="0"></label></div><div id="lanes"><div id="inner"><div id="ruler"></div><div id="empty">Tap a sound in the library to drop it in as a layer.</div><div id="ph"></div></div></div><div id="editor" style="display:none;flex:none;max-height:42vh;overflow:auto;background:#1b1f25;padding:8px;touch-action:none"><div id="editorHead"><b id="editorTitle">Editor</b> <button id="editorClose">Close</button><span id="editorOpts"></span></div><div id="editorBody"></div></div>
+  <div id="lib"><span class="hint" id="lh">Library is empty. Tap ＋ to add audio, then drag it onto the timeline.</span></div>
+  <div id="tools"><button id="beatAdd">Beat +</button><button id="pianoAdd">Piano +</button><label>BPM <input id="bpm" type="number" min="40" max="240" value="120" style="width:55px"></label><button id="snap">Snap: OFF</button><button id="tap">Tap tempo</button><label>Swing <input id="swing" type="range" min="0" max=".45" step=".01" value="0"></label></div><div id="lanes"><div id="inner"><div id="ruler"></div><div id="empty">Drag a sound from the Library above and drop it here to create a timeline layer.</div><div id="ph"></div></div></div><div id="editor" style="display:none;flex:none;max-height:42vh;overflow:auto;background:#1b1f25;padding:8px;touch-action:none"><div id="editorHead"><b id="editorTitle">Editor</b> <button id="editorClose">Close</button><span id="editorOpts"></span></div><div id="editorBody"></div></div>
  </div>
  <div class="rail"><button class="btn" id="add" title="Add mp3">＋</button></div>
 </div>
@@ -92,18 +92,26 @@ $('#f').onchange=async e=>{
   try{const ab=await f.arrayBuffer(),copy=ab.slice(0),b=await ac().decodeAudioData(ab),
     id=await store('readwrite',s=>s.add({name:f.name,size:f.size,data:copy}));
    const item={id:id||'t'+(++uid),name:f.name,size:f.size,buf:b};
-   lib.push(item);
-   // Import should create a visible timeline layer immediately.
-   layers.push({type:'audio',k:item.id,name:item.name,buf:item.buf,s:0,e:item.buf.duration,o:0});
-   sel=layers.length-1}
+   lib.push(item)}
   catch(err){toast('Could not read '+f.name)}}
- e.target.value='';drawLib();render()};
+ e.target.value='';drawLib()};
 function drawLib(){
  const L=$('#lib');L.innerHTML='';
  if(!lib.length){L.innerHTML='<span class="hint">Library is empty. Tap ＋ to add mp3 files. They stay saved for next time.</span>';return}
  lib.forEach(it=>{const c=document.createElement('div');c.className='chip';c.append('♪ '+it.name);
   const x=document.createElement('b');x.textContent='×';c.append(x);
-  c.onclick=()=>{layers.push({type:'audio',k:it.id,name:it.name,buf:it.buf,s:0,e:it.buf.duration,o:0});sel=layers.length-1;render()};
+  c.title='Drag onto the timeline to place this sound';
+  let dragStart=null,ghost=null,moved=false;
+  c.onpointerdown=e=>{if(e.target===x)return;dragStart={id:e.pointerId,x:e.clientX,y:e.clientY};moved=false;c.setPointerCapture(e.pointerId)};
+  c.onpointermove=e=>{if(!dragStart||dragStart.id!==e.pointerId)return;if(!moved&&Math.hypot(e.clientX-dragStart.x,e.clientY-dragStart.y)<8)return;moved=true;
+   if(!ghost){ghost=document.createElement('div');ghost.style.cssText='position:fixed;z-index:100;pointer-events:none;padding:9px 14px;border:1px solid #ff8a1f;border-radius:12px;background:#2c323b;color:#fff;box-shadow:0 8px 24px #0009;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';ghost.textContent='♪ '+it.name;document.body.append(ghost)}
+   ghost.style.left=(e.clientX+12)+'px';ghost.style.top=(e.clientY+12)+'px';};
+  c.onpointerup=e=>{if(!dragStart||dragStart.id!==e.pointerId)return;const didMove=moved;dragStart=null;if(ghost){ghost.remove();ghost=null}if(!didMove)return;
+   const target=document.elementFromPoint(e.clientX,e.clientY);if(!target||!$('#lanes').contains(target)){toast('Drop the sound inside the timeline');return}
+   const area=$('#lanes'),rect=area.getBoundingClientRect(),px=e.clientX-rect.left+area.scrollLeft-76;
+   let at=Math.max(0,px/PPS);if(snapOn){const q=60/bpm/4;at=Math.round(at/q)*q}
+   layers.push({type:'audio',k:it.id,name:it.name,buf:it.buf,s:0,e:it.buf.duration,o:at});sel=layers.length-1;if(started)stop();render();toast('Added at '+fmt(at))};
+  c.onpointercancel=()=>{dragStart=null;if(ghost){ghost.remove();ghost=null}};
   x.onclick=async ev=>{ev.stopPropagation();if(!confirm('Remove '+it.name+' from the library?'))return;
    await store('readwrite',s=>s.delete(it.id));lib=lib.filter(z=>z!==it);layers=layers.filter(l=>l.k!==it.id);
    sel=Math.min(sel,layers.length-1);if(started)stop();drawLib();render()};
@@ -295,7 +303,5 @@ D.onpointerleave=D.onpointercancel=()=>clearTimeout(dt);
  for(const r of rows){try{lib.push({id:r.id,name:r.name,size:r.size,buf:await ac().decodeAudioData(r.data.slice(0))})}catch(e){}}
  drawLib();
  try{bpm=+(localStorage.getItem('music_bpm')||120);$('#bpm').value=bpm;JSON.parse(localStorage.getItem('music_layers')||'[]').forEach(q=>{if(q.type==='beat')layers.push({...q,rows:q.rows.map(r=>({...r,steps:new Uint8Array(Array.isArray(r.steps)?r.steps:Object.values(r.steps||{}))}))});else if(q.type==='piano')layers.push(q);else{const it=lib.find(x=>x.id===q.k);if(it)layers.push({type:'audio',k:it.id,name:it.name,buf:it.buf,s:q.s,e:Math.min(q.e,it.buf.duration),o:q.o||0})}})}catch(e){}
- // Restore a visible starter layer when audio exists but no layers were saved.
- if(!layers.length&&lib.length){const it=lib[0];layers.push({type:'audio',k:it.id,name:it.name,buf:it.buf,s:0,e:it.buf.duration,o:0})}
  sel=layers.length-1;render()})();
 </script></body></html>
